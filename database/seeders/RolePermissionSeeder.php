@@ -69,6 +69,21 @@ class RolePermissionSeeder extends Seeder
     {
         app(PermissionRegistrar::class)->forgetCachedPermissions();
 
+        // Create all permissions referenced in any role allow-list so they exist
+        // before being synced to roles. Without this, permissions like
+        // 'view_examination' never exist in the database and $user->can()
+        // always returns false, causing 403 errors.
+        $allPermissionNames = array_unique(array_merge(
+            self::ADMIN_EXCLUDED,
+            self::INSTITUTE_ADMIN_EXCLUDED,
+            self::TEACHER_ALLOWED,
+            self::STUDENT_ALLOWED,
+        ));
+
+        foreach ($allPermissionNames as $name) {
+            Permission::firstOrCreate(['name' => $name, 'guard_name' => 'web']);
+        }
+
         $all = Permission::pluck('name')->all();
 
         $this->sync('admin', $all, self::ADMIN_EXCLUDED);

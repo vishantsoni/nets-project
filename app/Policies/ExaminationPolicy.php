@@ -15,6 +15,10 @@ class ExaminationPolicy
      */
     public function viewAny(User $user): bool
     {
+        if ($user->isStudent()) {
+            return true;
+        }
+
         return $user->can('view_any_examination');
     }
 
@@ -23,6 +27,11 @@ class ExaminationPolicy
      */
     public function view(User $user, Examination $examination): bool
     {
+        // स्टूडेंट किसी भी पब्लिश्ड और एक्टिव एग्जाम को देख सकता है
+        if ($user->isStudent()) {
+            return $examination->is_published && $examination->is_active;
+        }
+
         return $user->can('view_examination');
     }
 
