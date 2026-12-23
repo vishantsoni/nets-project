@@ -128,7 +128,10 @@ class QuestionResource extends Resource
     public static function table(Table $table): Table
     {
         return $table->columns([
-            Tables\Columns\TextColumn::make("question_text")->limit(50)->searchable(),
+            Tables\Columns\ViewColumn::make("question_text")
+                ->label("Question")
+                ->view("filament.student.tables.math-content")
+                ->searchable(),
             Tables\Columns\BadgeColumn::make("question_type")
                 ->colors(["primary" => "mcq", "warning" => "integer", "success" => "true_false", "info" => "fill_blank", "secondary" => "essay"]),
             Tables\Columns\TextColumn::make("subject.name")->label("Subject"),

@@ -124,9 +124,9 @@ class ExamQuestionRelationManager extends RelationManager
             Tables\Columns\TextColumn::make("sort_order")
                 ->label("Order")
                 ->sortable(),
-            Tables\Columns\TextColumn::make("question.question_text")
+            Tables\Columns\ViewColumn::make("question.question_text")
                 ->label("Question")
-                ->limit(60)
+                ->view("filament.student.tables.math-content")
                 ->searchable(),
             Tables\Columns\BadgeColumn::make("question.question_type")
                 ->label("Type")

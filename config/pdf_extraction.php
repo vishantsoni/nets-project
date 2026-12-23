@@ -38,6 +38,12 @@ $tesseractBinary = PHP_OS_FAMILY === 'Windows'
         ? 'C:\\Program Files\\Tesseract-OCR\\tesseract.exe'
         : 'tesseract';
 
+$defaultOcrLanguage = 'eng';
+if (PHP_OS_FAMILY === 'Windows'
+    && is_file('C:\\Program Files\\Tesseract-OCR\\tessdata\\hin.traineddata')) {
+    $defaultOcrLanguage = 'eng+hin';
+}
+
 return [
     /*
      * On Windows, discover the Winget Poppler install and standard Tesseract
@@ -46,6 +52,17 @@ return [
     'pdfinfo_binary' => env('PDFINFO_BINARY', $pdfInfoBinary),
     'pdftoppm_binary' => env('PDFTOPPM_BINARY', $pdfToPpmBinary),
     'tesseract_binary' => env('TESSERACT_BINARY', $tesseractBinary),
-    'ocr_language' => env('PDF_OCR_LANGUAGE', 'eng'),
+    'ocr_language' => env('PDF_OCR_LANGUAGE', $defaultOcrLanguage),
+    'ocr_dpi' => (int) env('PDF_OCR_DPI', 300),
     'max_ocr_pages' => (int) env('PDF_OCR_MAX_PAGES', 100),
+
+    /*
+     * Use Gemini's multimodal PDF vision directly so scanned, bilingual (Hindi + English),
+     * multi-column, and equation-heavy PDFs keep layout and LaTeX accuracy.
+     * Falls back to local text/OCR extraction if unavailable.
+     */
+    'use_gemini_vision' => (bool) env('PDF_USE_GEMINI_VISION', true),
+    'gemini_inline_max_bytes' => (int) env('PDF_GEMINI_INLINE_MAX_BYTES', 8 * 1024 * 1024),
+    'gemini_pages_per_batch' => (int) env('PDF_GEMINI_PAGES_PER_BATCH', 5),
+    'gemini_max_pages' => (int) env('PDF_GEMINI_MAX_PAGES', 60),
 ];

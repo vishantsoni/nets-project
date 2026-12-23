@@ -41,9 +41,77 @@ class PdfContentExtractor
         return $this->extractWithOcr($localPath);
     }
 
+    /**
+     * Extract embedded digital text without running slow OCR.
+     * Returns an empty string when the PDF cannot be parsed as text.
+     */
+    public function extractDigitalText(string $path): string
+    {
+        $disk = Storage::disk('public');
+
+        if (! $disk->exists($path)) {
+            return '';
+        }
+
+        try {
+            $content = (new Parser)->parseFile($disk->path($path))->getText();
+
+            return $this->containsReadableText($content) ? trim($content) : '';
+        } catch (Throwable) {
+            return '';
+        }
+    }
+
+    /**
+     * Return the PDF page count using Poppler pdfinfo, or null if unavailable.
+     */
+    public function pageCount(string $path): ?int
+    {
+        $disk = Storage::disk('public');
+
+        if (! $disk->exists($path)) {
+            return null;
+        }
+
+        $finder = new ExecutableFinder;
+        $pdfInfoPath = $this->resolveExecutable((string) config('pdf_extraction.pdfinfo_binary'), $finder);
+
+        if ($pdfInfoPath === null) {
+            return null;
+        }
+
+        try {
+            $pageInfo = new Process([$pdfInfoPath, $disk->path($path)]);
+            $pageInfo->setTimeout(30);
+            $pageInfo->mustRun();
+        } catch (ProcessStartFailedException|ProcessFailedException) {
+            return null;
+        }
+
+        if (preg_match('/^Pages:\s*(\d+)/mi', $pageInfo->getOutput(), $matches) !== 1) {
+            return null;
+        }
+
+        return (int) $matches[1];
+    }
+
+    /**
+     * Detect meaningful readable text instead of short headers/watermarks on scanned PDFs.
+     */
     private function containsReadableText(string $content): bool
     {
-        return preg_match('/[\p{L}\p{N}]{5}/u', $content) === 1;
+        $trimmed = trim($content);
+
+        if ($trimmed === '') {
+            return false;
+        }
+
+        preg_match_all('/[\p{L}\p{N}]+/u', $trimmed, $words);
+        $wordCount = count($words[0] ?? []);
+        $alnumLength = mb_strlen(implode('', $words[0] ?? []), 'UTF-8');
+
+        // A scanned PDF often contains a stray watermark or "Page 1" text layer.
+        return $wordCount >= 15 && $alnumLength >= 80;
     }
 
     private function extractWithOcr(string $pdfPath): string
@@ -93,6 +161,8 @@ class PdfContentExtractor
             throw new RuntimeException("The scanned PDF has {$pageCount} pages; OCR is limited to {$maxPages} pages.");
         }
 
+        $dpi = max(150, min(400, (int) config('pdf_extraction.ocr_dpi', 300)));
+        $language = $this->resolveOcrLanguage($tesseractPath, (string) config('pdf_extraction.ocr_language', 'eng'));
         $temporaryDirectory = storage_path('app/pdf-extraction-ocr/'.Str::uuid());
         File::ensureDirectoryExists($temporaryDirectory);
         $pages = [];
@@ -107,7 +177,7 @@ class PdfContentExtractor
                     '-l',
                     (string) $page,
                     '-r',
-                    '200',
+                    (string) $dpi,
                     '-png',
                     '-singlefile',
                     $pdfPath,
@@ -127,14 +197,16 @@ class PdfContentExtractor
                     throw new RuntimeException("The PDF renderer did not produce an image for page {$page}.");
                 }
 
+                // Use --psm 3 (automatic page segmentation) so multi-column exam papers
+                // and mixed equations/tables are segmented properly instead of merged horizontally.
                 $ocr = new Process([
                     $tesseractPath,
                     $imagePath,
                     'stdout',
                     '-l',
-                    (string) config('pdf_extraction.ocr_language', 'eng'),
+                    $language,
                     '--psm',
-                    '6',
+                    '3',
                 ]);
                 $ocr->setTimeout(180);
 
@@ -150,13 +222,47 @@ class PdfContentExtractor
             File::deleteDirectory($temporaryDirectory);
         }
 
-        $content = trim(implode("\n", $pages));
+        $content = trim(implode("\n\n", $pages));
 
         if (! $this->containsReadableText($content)) {
             throw new RuntimeException('OCR completed, but no readable text was found in the scanned PDF.');
         }
 
         return $content;
+    }
+
+    /**
+     * Filter configured Tesseract languages down to those actually installed,
+     * preventing hard crashes when e.g. Hindi tessdata is missing.
+     */
+    private function resolveOcrLanguage(string $tesseractPath, string $requested): string
+    {
+        $requestedParts = array_values(array_filter(array_map('trim', explode('+', $requested))));
+
+        if ($requestedParts === []) {
+            return 'eng';
+        }
+
+        try {
+            $process = new Process([$tesseractPath, '--list-langs']);
+            $process->setTimeout(15);
+            $process->mustRun();
+            $output = preg_split('/\R/u', $process->getOutput()) ?: [];
+            $installed = [];
+
+            foreach ($output as $line) {
+                $lang = trim($line);
+                if ($lang !== '' && ! str_contains($lang, ' ') && ! str_contains($lang, ':')) {
+                    $installed[] = $lang;
+                }
+            }
+
+            $valid = array_values(array_intersect($requestedParts, $installed));
+
+            return $valid !== [] ? implode('+', $valid) : 'eng';
+        } catch (Throwable) {
+            return 'eng';
+        }
     }
 
     private function resolveExecutable(string $binary, ExecutableFinder $finder): ?string

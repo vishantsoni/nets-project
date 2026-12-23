@@ -4,6 +4,7 @@ namespace App\Filament\Resources\AIExamGenerationResource\Pages;
 
 use App\Filament\Resources\AIExamGenerationResource;
 use App\Models\AIExamGeneration;
+use App\Models\Question;
 use App\Services\QuestionAiService;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\CreateRecord;
@@ -28,14 +29,39 @@ class CreateAIExamGeneration extends CreateRecord
     {
         /** @var AIExamGeneration $record */
         $record = $this->getRecord();
+        $record->loadMissing(['subject', 'chapter', 'topic']);
 
         try {
+            $existingQuestions = Question::query()
+                ->when(
+                    $record->subject_id !== null,
+                    fn ($query) => $query->where('subject_id', $record->subject_id),
+                )
+                ->when(
+                    $record->topic_id !== null,
+                    fn ($query) => $query->where('topic_id', $record->topic_id),
+                    fn ($query) => $query->when(
+                        $record->chapter_id !== null,
+                        fn ($query) => $query->whereHas(
+                            'topic',
+                            fn ($topicQuery) => $topicQuery->where('chapter_id', $record->chapter_id),
+                        ),
+                    ),
+                )
+                ->latest('id')
+                ->limit(60)
+                ->pluck('question_text')
+                ->all();
+
             $questions = app(QuestionAiService::class)->generateQuestions(
                 $record->prompt,
                 $record->difficulty,
                 $record->count,
                 $record->language,
                 $record->chapter?->name,
+                $record->subject?->name,
+                $record->topic?->name,
+                $existingQuestions,
             );
             $questions = array_map(
                 fn (array $question): array => [
@@ -46,17 +72,30 @@ class CreateAIExamGeneration extends CreateRecord
                 $questions,
             );
 
+            $shortfallNotice = count($questions) < $record->count
+                ? 'Generated '.count($questions)." unique question(s) out of {$record->count} requested (duplicates were filtered out)."
+                : null;
+
             $record->update([
                 'generated_questions' => $questions,
                 'status' => 'completed',
-                'error_message' => null,
+                'error_message' => $shortfallNotice,
             ]);
 
-            Notification::make()
-                ->success()
+            $notification = Notification::make()
                 ->title('AI questions are ready to review')
-                ->body(count($questions).' question(s) generated. Review and edit them before importing.')
-                ->send();
+                ->body(
+                    $shortfallNotice
+                        ?? count($questions).' unique question(s) generated. Review and edit them before importing.'
+                );
+
+            if ($shortfallNotice !== null) {
+                $notification->warning();
+            } else {
+                $notification->success();
+            }
+
+            $notification->send();
         } catch (Throwable $exception) {
             Log::error('AI question generation failed.', [
                 'ai_generation_id' => $record->getKey(),

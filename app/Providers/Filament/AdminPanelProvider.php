@@ -47,6 +47,7 @@ class AdminPanelProvider extends PanelProvider
                 PanelsRenderHook::BODY_END,
                 fn () => request()->routeIs(
                     'filament.admin.resources.questions.*',
+                    'filament.admin.resources.examinations.*',
                     'filament.admin.resources.p-d-f-extractions.*',
                     'filament.admin.resources.a-i-exam-generations.*',
                 )

@@ -65,4 +65,35 @@ class QuestionImportServiceTest extends TestCase
         $this->assertSame('published', $question->status);
         $this->assertSame($question->id, $exam->examQuestions()->value('question_id'));
     }
+
+    public function test_it_saves_distinct_math_equations_that_share_the_same_base_hash(): void
+    {
+        $subject = Subject::create(['name' => 'Algebra']);
+        $importer = app(QuestionImportService::class);
+
+        $result = $importer->import([
+            [
+                'question_text' => 'Solve $x + 2 = 5$ for $x$.',
+                'option_a' => '$x = 3$',
+                'option_b' => '$x = 7$',
+                'option_c' => '$x = 2$',
+                'option_d' => '$x = 5$',
+                'correct_option' => 'A',
+                'explanation' => 'Subtract 2 from both sides.',
+            ],
+            [
+                'question_text' => 'Solve $x - 2 = 5$ for $x$.',
+                'option_a' => '$x = 3$',
+                'option_b' => '$x = 7$',
+                'option_c' => '$x = 2$',
+                'option_d' => '$x = 5$',
+                'correct_option' => 'B',
+                'explanation' => 'Add 2 to both sides.',
+            ],
+        ], $subject->id, null, null, 'medium', true);
+
+        $this->assertSame(2, $result['saved']);
+        $this->assertSame(0, $result['duplicates']);
+        $this->assertSame(2, Question::count());
+    }
 }

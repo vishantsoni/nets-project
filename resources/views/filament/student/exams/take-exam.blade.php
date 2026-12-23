@@ -185,6 +185,7 @@
                 currentQuestion: 0,
                 timeLeft: {{ $exam->duration }} * 60,
                 questions: @json($this->getQuestions()),
+                shuffledOptionsMap: {},
                 attemptId: {{ $this->getAttemptId() }},
                 answers: {},
                 timer: null,
@@ -235,6 +236,16 @@
                         this.questions = [...groupedQuestions.values()]
                             .flatMap((questions) => this.shuffleArray(questions));
                     }
+
+                    // Shuffle each question's options ONCE so reactive UI updates never reshuffle or break math DOM.
+                    this.shuffledOptionsMap = {};
+                    const shouldShuffleOptions = {{ $this->isShuffleOptions() ? 'true' : 'false' }};
+                    this.questions.forEach((question) => {
+                        const opts = [...(question.options || [])];
+                        this.shuffledOptionsMap[question.id] = shouldShuffleOptions
+                            ? this.shuffleArray(opts)
+                            : opts;
+                    });
 
                     this.beforeUnloadHandler = (event) => {
                         if (this.currentStep === 'exam' && !this.allowExit && !this.isSubmitting) {
@@ -300,11 +311,13 @@
                 },
 
                 getShuffledOptions(question) {
-                    let opts = [...question.options];
-                    if ({{ $this->isShuffleOptions() ? 'true' : 'false' }}) {
-                        opts = this.shuffleArray(opts);
+                    if (!this.shuffledOptionsMap[question.id]) {
+                        const opts = [...(question.options || [])];
+                        this.shuffledOptionsMap[question.id] = {{ $this->isShuffleOptions() ? 'true' : 'false' }}
+                            ? this.shuffleArray(opts)
+                            : opts;
                     }
-                    return opts;
+                    return this.shuffledOptionsMap[question.id];
                 },
 
                 shuffleArray(arr) {

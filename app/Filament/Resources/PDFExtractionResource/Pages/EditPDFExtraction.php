@@ -44,14 +44,25 @@ class EditPDFExtraction extends EditRecord
                 ->label('Approve & Save Questions')
                 ->icon('heroicon-o-arrow-down-tray')
                 ->modalDescription('Questions assigned to a target exam are published when saved. Students may see them immediately if that exam is already active.')
+                ->form([
+                    \Filament\Forms\Components\Select::make('difficulty')
+                        ->label('Difficulty for imported questions')
+                        ->options([
+                            'easy' => 'Easy',
+                            'medium' => 'Medium',
+                            'hard' => 'Hard',
+                        ])
+                        ->default('medium')
+                        ->required(),
+                ])
                 ->requiresConfirmation()
                 ->visible(fn (): bool => $this->record->status === 'completed')
-                ->action(fn () => $this->importSelectedQuestions()),
+                ->action(fn (array $data) => $this->importSelectedQuestions($data['difficulty'] ?? 'medium')),
             Actions\DeleteAction::make(),
         ];
     }
 
-    protected function importSelectedQuestions(): void
+    protected function importSelectedQuestions(string $difficulty = 'medium'): void
     {
         $data = $this->form->getState();
         $parsedQuestions = $data['parsed_questions'] ?? [];
@@ -71,7 +82,7 @@ class EditPDFExtraction extends EditRecord
             return;
         }
 
-        $result = DB::transaction(function () use ($data, $parsedQuestions, $selectedQuestions): array {
+        $result = DB::transaction(function () use ($data, $parsedQuestions, $selectedQuestions, $difficulty): array {
             $this->record->fill([
                 'subject_id' => $data['subject_id'],
                 'topic_id' => $data['topic_id'] ?? null,
@@ -84,7 +95,7 @@ class EditPDFExtraction extends EditRecord
                 (int) $this->record->subject_id,
                 filled($this->record->topic_id) ? (int) $this->record->topic_id : null,
                 filled($this->record->examination_id) ? (int) $this->record->examination_id : null,
-                'medium',
+                $difficulty,
                 false,
             );
 

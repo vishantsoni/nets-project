@@ -63,10 +63,12 @@ class QuestionImportService
                 ->findOrFail($examinationId);
         }
 
+        $preparedQuestions = [];
         $hashes = [];
 
         foreach ($validated['questions'] as $index => $question) {
-            $hash = QuestionTextNormalizer::hash($question['question_text']);
+            $normalizedText = QuestionMathNormalizer::normalize($question['question_text']);
+            $hash = QuestionTextNormalizer::hash($normalizedText);
 
             if ($hash === null) {
                 throw ValidationException::withMessages([
@@ -74,13 +76,24 @@ class QuestionImportService
                 ]);
             }
 
+            $preparedQuestions[$index] = [
+                'question_text' => $normalizedText,
+                'option_a' => QuestionMathNormalizer::normalize($question['option_a']),
+                'option_b' => QuestionMathNormalizer::normalize($question['option_b']),
+                'option_c' => QuestionMathNormalizer::normalize($question['option_c']),
+                'option_d' => QuestionMathNormalizer::normalize($question['option_d']),
+                'correct_option' => $question['correct_option'],
+                'explanation' => filled($question['explanation'] ?? null)
+                    ? QuestionMathNormalizer::normalize((string) $question['explanation'])
+                    : null,
+            ];
             $hashes[$index] = $hash;
         }
 
         $instituteId = $subject->institute_id ?? $user?->institute_id;
 
         return DB::transaction(function () use (
-            $validated,
+            $preparedQuestions,
             $hashes,
             $subject,
             $topicId,
@@ -89,7 +102,10 @@ class QuestionImportService
             $difficulty,
             $isAiGenerated,
         ): array {
-            $existingQuestions = Question::query()
+            /** @var array<string, array<int, array{id: int, text: string}>> $existingByHash */
+            $existingByHash = [];
+
+            Question::query()
                 ->whereIn('question_hash', array_values(array_unique($hashes)))
                 ->when(
                     $instituteId === null,
@@ -97,9 +113,14 @@ class QuestionImportService
                     fn ($query) => $query->where('institute_id', $instituteId),
                 )
                 ->lockForUpdate()
-                ->get(['id', 'question_hash'])
-                ->mapWithKeys(fn (Question $question): array => [$question->question_hash => $question->id])
-                ->all();
+                ->get(['id', 'question_hash', 'question_text'])
+                ->each(function (Question $question) use (&$existingByHash): void {
+                    $existingByHash[$question->question_hash][] = [
+                        'id' => $question->id,
+                        'text' => $question->question_text,
+                    ];
+                });
+
             $saved = 0;
             $duplicates = 0;
             $processed = [];
@@ -107,25 +128,31 @@ class QuestionImportService
                 ? ((int) ($examination->examQuestions()->max('sort_order') ?? -1)) + 1
                 : 0;
 
-            foreach ($validated['questions'] as $index => $data) {
+            foreach ($preparedQuestions as $index => $data) {
                 $hash = $hashes[$index];
+                $duplicateId = null;
 
-                if (isset($existingQuestions[$hash])) {
+                foreach ($existingByHash[$hash] ?? [] as $candidate) {
+                    if (QuestionTextNormalizer::areDuplicates($data['question_text'], $candidate['text'])) {
+                        $duplicateId = $candidate['id'];
+                        break;
+                    }
+                }
+
+                if ($duplicateId !== null) {
                     $duplicates++;
-                    $processed[$index] = $existingQuestions[$hash];
+                    $processed[$index] = $duplicateId;
 
                     continue;
                 }
 
                 $question = Question::create([
-                    'question_text' => trim($data['question_text']),
+                    'question_text' => $data['question_text'],
                     'question_type' => 'mcq',
                     'subject_id' => $subject->getKey(),
                     'topic_id' => $topicId,
                     'difficulty' => $difficulty,
-                    'explanation' => filled($data['explanation'] ?? null)
-                        ? trim($data['explanation'])
-                        : null,
+                    'explanation' => $data['explanation'],
                     'status' => $examination ? 'published' : 'draft',
                     'is_ai_generated' => $isAiGenerated,
                     'institute_id' => $instituteId,
@@ -135,7 +162,7 @@ class QuestionImportService
                 foreach (['A', 'B', 'C', 'D'] as $sortIndex => $option) {
                     $question->options()->create([
                         'option_value' => $option,
-                        'option_text' => trim($data['option_'.strtolower($option)]),
+                        'option_text' => $data['option_'.strtolower($option)],
                         'is_correct' => $data['correct_option'] === $option,
                         'sort_order' => $sortIndex,
                     ]);
@@ -149,7 +176,10 @@ class QuestionImportService
                     ]);
                 }
 
-                $existingQuestions[$hash] = $question->getKey();
+                $existingByHash[$hash][] = [
+                    'id' => $question->getKey(),
+                    'text' => $data['question_text'],
+                ];
                 $processed[$index] = $question->getKey();
                 $saved++;
             }
