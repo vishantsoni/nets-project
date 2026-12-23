@@ -67,3 +67,25 @@ Route::middleware('auth')->group(function () {
     Route::get('/checkout', [StoreController::class, 'checkout'])->name('checkout');
     Route::post('/checkout', [StoreController::class, 'placeOrder'])->name('checkout.place');
 });
+
+Route::middleware('auth')->prefix('srm-admin')->name('srm-admin.')->group(function () {
+    // Client import / template
+    Route::get('/clients/import', [\App\Http\Controllers\Admin\Srm\SrmImportController::class, 'showImportForm'])->name('clients.import');
+    Route::get('/clients/import/template', [\App\Http\Controllers\Admin\Srm\SrmImportController::class, 'template'])->name('clients.template');
+    Route::post('/clients/import', [\App\Http\Controllers\Admin\Srm\SrmImportController::class, 'import'])->name('clients.import.store');
+
+    // CSV exports
+    Route::get('/{resource}/export', [\App\Http\Controllers\Admin\Srm\SrmExportController::class, 'export'])->where('resource', 'clients|visits|followups|attendance|quotations|orders|payments')->name('export');
+
+    // Print views
+    Route::get('/quotations/{id}/print', [\App\Http\Controllers\Admin\Srm\SrmPrintController::class, 'quotation'])->name('quotations.print');
+    Route::get('/orders/{id}/print', [\App\Http\Controllers\Admin\Srm\SrmPrintController::class, 'order'])->name('orders.print');
+
+    // Actions
+    Route::post('/attendance/check-in', [\App\Http\Controllers\Admin\Srm\SrmActionController::class, 'checkIn'])->name('attendance.checkin');
+    Route::post('/attendance/check-out', [\App\Http\Controllers\Admin\Srm\SrmActionController::class, 'checkOut'])->name('attendance.checkout');
+    Route::post('/followups/{id}/mark-completed', [\App\Http\Controllers\Admin\Srm\SrmActionController::class, 'markFollowupCompleted'])->name('followups.mark-completed');
+    Route::match(['get', 'post'], '/quotations/{id}/convert-to-order', [\App\Http\Controllers\Admin\Srm\SrmActionController::class, 'convertQuotationToOrder'])->name('quotations.convert');
+    Route::post('/payments', [\App\Http\Controllers\Admin\Srm\SrmActionController::class, 'recordPayment'])->name('payments.record');
+    Route::post('/payments/{id}/delete', [\App\Http\Controllers\Admin\Srm\SrmActionController::class, 'deletePayment'])->name('payments.delete');
+});

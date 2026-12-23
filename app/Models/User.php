@@ -3,6 +3,13 @@
 namespace App\Models;
 
 use App\Models\Concerns\ScopesToInstitute;
+use App\Models\SrmAttendance;
+use App\Models\SrmClient;
+use App\Models\SrmFollowup;
+use App\Models\SrmOrder;
+use App\Models\SrmPayment;
+use App\Models\SrmQuotation;
+use App\Models\SrmVisit;
 use Filament\Models\Contracts\FilamentUser;
 use Filament\Panel;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -23,6 +30,8 @@ class User extends Authenticatable implements FilamentUser
         'password',
         'role',
         'institute_id',
+        'assigned_cities',
+        'daily_visit_target',
         'is_active',
     ];
 
@@ -37,6 +46,8 @@ class User extends Authenticatable implements FilamentUser
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
             'is_active' => 'boolean',
+            'assigned_cities' => 'array',
+            'daily_visit_target' => 'integer',
         ];
     }
 
@@ -96,5 +107,65 @@ class User extends Authenticatable implements FilamentUser
     public function isStudent(): bool
     {
         return $this->role === 'student';
+    }
+
+    public function isSuperAdminSRM(): bool
+    {
+        return $this->hasRole('super_admin');
+    }
+
+    public function isCoordinator(): bool
+    {
+        return $this->hasRole('coordinator');
+    }
+
+    public function isSalesExecutive(): bool
+    {
+        return $this->hasRole('sales_executive');
+    }
+
+    public function isReadOnlyUser(): bool
+    {
+        return $this->hasRole('read_only_user');
+    }
+
+    public function assignedCities(): array
+    {
+        return is_array($this->assigned_cities) ? $this->assigned_cities : [];
+    }
+
+    public function srmClients()
+    {
+        return $this->hasMany(SrmClient::class, 'assigned_user_id');
+    }
+
+    public function srmVisits()
+    {
+        return $this->hasMany(SrmVisit::class, 'user_id');
+    }
+
+    public function srmFollowups()
+    {
+        return $this->hasMany(SrmFollowup::class, 'assigned_user_id');
+    }
+
+    public function srmAttendance()
+    {
+        return $this->hasMany(SrmAttendance::class, 'user_id');
+    }
+
+    public function srmQuotations()
+    {
+        return $this->hasMany(SrmQuotation::class, 'created_by');
+    }
+
+    public function srmOrders()
+    {
+        return $this->hasMany(SrmOrder::class, 'created_by');
+    }
+
+    public function srmPayments()
+    {
+        return $this->hasMany(SrmPayment::class, 'created_by');
     }
 }

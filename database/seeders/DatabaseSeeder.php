@@ -26,12 +26,13 @@ class DatabaseSeeder extends Seeder
 {
     public function run(): void
     {
-        $roles = ['super_admin', 'admin', 'institute_admin', 'teacher', 'student'];
+        $roles = ['super_admin', 'admin', 'institute_admin', 'teacher', 'student', 'coordinator', 'sales_executive', 'read_only_user'];
         foreach ($roles as $role) {
             Role::firstOrCreate(['name' => $role, 'guard_name' => 'web']);
         }
 
         $this->call(RolePermissionSeeder::class);
+        $this->call(SrmRolePermissionSeeder::class);
 
         $institute = Institute::create([
             'name' => 'NETS Coaching Institute',
